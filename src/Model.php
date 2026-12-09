@@ -17,31 +17,31 @@ use Serializable;
 abstract class Model implements JsonSerializable, Serializable, ArrayAccess
 {
     use ObjectToArrayAccess;
-    
+
     /**
      * @var PropertyCollection|null
      */
     private ?PropertyCollection $propertyCollection = null;
-    
+
     /**
      * @var bool
      */
     public static bool $serializeWithSnakeKeys = true;
-    
+
     /**
      * @var string - Can be set to null, to serialize DateTime to object
      */
     public static string $serializedDateTimeFormat = DateTime::RFC3339_EXTENDED;
-    
+
     /**
      * @param array|null $data
      * @throws Exception
      */
-    public function __construct(array $data = null)
+    public function __construct(?array $data = null)
     {
         $this->loadData($data);
     }
-    
+
     /**
      * @return PropertyCollection
      */
@@ -50,10 +50,10 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
         if ($this->propertyCollection === null) {
             $this->propertyCollection = $this->loadProperties();
         }
-        
+
         return $this->propertyCollection;
     }
-    
+
     /**
      * @param string $name
      * @return PropertyInfo|null
@@ -62,7 +62,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
     {
         return $this->properties()->getProperty($name);
     }
-    
+
     /**
      * @param mixed $value
      * @param PropertyInfo $property
@@ -74,16 +74,16 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
         if ($value === null) {
             return $value;
         }
-        
+
         if ($property->isNavigation()) {
             if ($value instanceof self) {
                 return $value;
             }
-            
+
             $class = $property->getType();
             return is_array($value) ? new $class($value) : new $class();
         }
-        
+
         $cast = static function ($value, PropertyInfo $property) {
             switch ($property->getType()) {
                 case 'boolean':
@@ -91,14 +91,14 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
                     if ($value === 'Y' || $value === 'N') {
                         return $value === 'Y' ?: false;
                     }
-                    
+
                     return (bool) $value;
                 case 'integer':
                 case 'int':
                     return (int) $value;
                 case 'float':
                 case 'double':
-                    return (double) $value;
+                    return (float) $value;
                 case 'string':
                     return (string) $value;
                 case DateTime::class:
@@ -106,28 +106,28 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
                 case 'mixed':
                     return $value;
             }
-            
+
             return $value;
         };
-        
+
         if (is_array($value) && !$property->isNavigation() && $property->isArray()) {
             foreach ($value as &$v) {
                 if (!($v instanceof self)) {
                     $v = $cast($v, $property);
                 }
             }
-            
+
             return $value;
         }
-        
+
         return $cast($value, $property);
     }
-    
+
     /**
      * @return PropertyCollection
      */
     abstract protected function loadProperties(): PropertyCollection;
-    
+
     /**
      * @inheritDoc
      */
@@ -136,7 +136,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
     {
         return $this->toArray();
     }
-    
+
     /**
      * @return array
      */
@@ -144,7 +144,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
     {
         return $this->toArray();
     }
-    
+
     /**
      * @param array $data
      * @return void
@@ -154,7 +154,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
     {
         $this->loadData($data);
     }
-    
+
     /**
      * @inheritDoc
      */
@@ -162,7 +162,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
     {
         return serialize($this->toArray());
     }
-    
+
     /**
      * @param string $data
      * @throws UnserializeException
@@ -170,14 +170,14 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
      */
     public function unserialize($data): void
     {
-        $d = unserialize($data, [true]);
+        $d = unserialize($data, ['allowed_classes' => true]);
         if ($d === false) {
             throw new UnserializeException(sprintf('Could not unserialize data from %s', get_class($this)));
         }
-    
+
         $this->loadData($d);
     }
-    
+
     /**
      * @return array
      */
@@ -189,19 +189,19 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
             if ($property->isHidden()) {
                 continue;
             }
-            
+
             if (!is_callable([$this, $property->getter()])) {
                 continue;
             }
-            
+
             $key = self::$serializeWithSnakeKeys ?
                 Str::snake($property->getName()) :
                 $property->getName();
-    
+
             if ($property->isNavigation()) {
                 if ($property->isArray()) {
                     $data[$key] = [];
-                    
+
                     /** @var Model $model */
                     foreach ($this->{$property->getter()}() as $index => $model) {
                         $data[$key][$index] = ($model instanceof self) ? $model->toArray() : $model;
@@ -211,10 +211,10 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
                     $model = $this->{$property->getter()}();
                     $data[$key] = ($model instanceof self) ? $model->toArray() : $model;
                 }
-        
+
                 continue;
             }
-            
+
             // DateTime Format
             if (self::$serializedDateTimeFormat !== null && $property->getType() === DateTime::class) {
                 /** @var DateTime $dateTime */
@@ -224,10 +224,10 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
                 $data[$key] = $this->{$property->getter()}();
             }
         }
-        
+
         return $data;
     }
-    
+
     /**
      * @return string
      */
@@ -239,27 +239,27 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
         } catch (Exception $e) {
             return '';
         }
-        
+
         return $str;
     }
-    
+
     /**
      * @param array|null $data
      * @throws Exception
      */
-    protected function loadData(array $data = null): void
+    protected function loadData(?array $data = null): void
     {
         if (empty($data)) {
             return;
         }
-        
+
         foreach ($this->properties()->toArray() as $property) {
             $name = $property->getName(); // Case insesitive
-        
+
             /** @var PropertyInfo $property */
             if (!isset($data[$name])) {
                 $name = Str::snake($property->getName());
-            
+
                 if (!isset($data[$name])) {
                     $name = strtolower($property->getName());
                     if (!isset($data[$name])) {
@@ -267,7 +267,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
                     }
                 }
             }
-        
+
             if (is_array($data[$name]) && $property->isArray() && $property->isNavigation()) {
                 foreach ($data[$name] as $key => $value) {
                     $this->{$property->adder()}($this->cast($value, $property), $key);
@@ -277,7 +277,7 @@ abstract class Model implements JsonSerializable, Serializable, ArrayAccess
             }
         }
     }
-    
+
     /**
      * @param DateTime $date
      * @return void
